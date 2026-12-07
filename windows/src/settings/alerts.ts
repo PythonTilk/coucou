@@ -16,7 +16,7 @@ export function alertsSection(): HTMLElement {
   const dot = statusDot(false);
   const save = h("button", { text: t("Save") });
   const remove = h("button", { class: "danger", text: t("Remove") });
-  const test = h("button", { text: "Send a test" });
+  const test = h("button", { text: t("Send a test") });
   const said = h("div", { class: "hint" });
   let present = false;
 

@@ -428,49 +428,28 @@ html[dir="rtl"] :is(.diff, .path, .keycap, input[type="password"], input[type="t
   direction: ltr;
 }
 
-/* Chat section: the provider chips and model list moved here from the island's
-   picker (this build), sized to be read at a glance. */
-
-.provider-chips {
-  display: flex;
-  flex-wrap: wrap;
+/* ── Wardrobe: one button per outfit or skin, its picture over its name ───── */
+.wardrobe-set {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
   gap: 6px;
-  flex: 1 1 0;
-  min-width: 0;
 }
-
-.provider-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  font: 500 13px var(--font);
-  color: var(--dim);
-  background: rgba(255, 255, 255, 0.05);
+.wardrobe-pick {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 8px 4px 6px;
+  border-radius: 9px;
   border: 1px solid var(--hairline);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--dim);
+  font: 400 11px var(--font);
+  text-align: center;
+  cursor: pointer;
 }
-
-.provider-chip.on {
-  color: var(--ink);
-  font-weight: 600;
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
-}
-
-.provider-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-
-select.model-select {
-  flex: 1 1 0;
-  min-width: 0;
-  font-size: 13.5px;
-  padding: 8px 10px;
-}
+.wardrobe-pick:hover { background: rgba(255, 255, 255, 0.09); color: var(--ink); }
+.wardrobe-pick.on { border-color: rgba(255, 255, 255, 0.45); color: var(--ink); }
+.wardrobe-pick canvas { width: 72px; height: 72px; pointer-events: none; }
 
 /* Settings → Android phone: the pairing QR code (an SVG from Rust, black on white). */
 .qr { width: 220px; max-width: 100%; background: #fff; border-radius: 8px; padding: 4px; }

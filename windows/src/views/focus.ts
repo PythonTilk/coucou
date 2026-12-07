@@ -86,7 +86,7 @@ export function buildFocus(actions: ViewActions): ViewHost {
       rowKey = key;
       clear(row);
       if (phase === "idle") {
-        row.append(button("Start", "primary", () => Focus.start()));
+        row.append(button(t("Start"), "primary", () => Focus.start()));
         for (const [focusMin, breakMin] of FOCUS_PRESETS) {
           const chosen = Focus.focusMin === focusMin;
           const preset = button(`${focusMin} / ${breakMin}`, "secondary", () => Focus.setLengths(focusMin, breakMin));
@@ -99,7 +99,7 @@ export function buildFocus(actions: ViewActions): ViewHost {
       } else {
         row.append(
           Focus.paused
-            ? button("Resume", "primary", () => Focus.resume())
+            ? button(t("Resume"), "primary", () => Focus.resume())
             : button(t("Pause"), "primary", () => Focus.pause()),
           button(phase === "break" ? "Skip break" : "Stop", "secondary", () => Focus.reset()),
         );

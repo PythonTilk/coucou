@@ -47,7 +47,7 @@ function nudgeForCalendar(island: Island) {
 
 export function registerIntegrationHandlers(island: Island) {
   void onEvent<IntegrationUpdate>("integration", (update) => {
-    handle(island, update);
+    handleIntegrationUpdate(island, update);
     // The nudge clock only starts once a calendar has answered: without one
     // there is nothing to announce, and no timer left running for nothing.
     if (update.id === CALENDAR_ID && nudgeClock == null) {
@@ -55,6 +55,7 @@ export function registerIntegrationHandlers(island: Island) {
     }
   });
   void onEvent<GitHubEvent[]>("github-alerts", handleGitHubAlerts);
+  void onEvent<string>("secrets-changed", () => void refreshConfigured());
   void refreshConfigured();
   State.subscribe(refreshGitHubWhenShown);
 }
@@ -129,7 +130,7 @@ export async function refreshHookPills() {
   State.notify();
 }
 
-function handle(island: Island, update: IntegrationUpdate) {
+export function handleIntegrationUpdate(island: Pick<Island, "reveal">, update: IntegrationUpdate) {
   if (State.paused) return;
 
   const previous = State.integrations[update.id];
@@ -137,7 +138,7 @@ function handle(island: Island, update: IntegrationUpdate) {
     data: update.error ? (previous?.data ?? {}) : update.data,
     error: update.error,
     loaded: update.error ? (previous?.loaded ?? false) : true,
-    configured: previous?.configured ?? true,
+    configured: true,
   };
 
   const event = update.event;

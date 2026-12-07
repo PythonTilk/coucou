@@ -31,6 +31,8 @@ export interface BootInfo {
   hookPath: string;
   /** False where the OS has no global cursor (Wayland): see Island.followPageCursor. */
   cursorPoll: boolean;
+  /** GNOME's top panel height, logical px (0 elsewhere): see Island.setTopPanel. */
+  topPanel?: number;
 }
 
 /** The phone link (src-tauri/src/phone_link): how it is, never its secrets. */
@@ -54,10 +56,17 @@ export interface PhoneRelayStatus {
   url: string;
   hasAccess: boolean;
   state: PhoneRelayState;
+  /** The relay settings are shown: for testers (COUCOU_RELAY_SETTINGS=1), or when a relay is already on. */
+  shown: boolean;
 }
 
 /** Session details for the phone: the switch (off by default). */
 export interface PhoneDetailsStatus {
+  enabled: boolean;
+}
+
+/** Starting a Claude Code session from the phone: the switch (off by default). */
+export interface PhoneLaunchStatus {
   enabled: boolean;
 }
 
@@ -223,6 +232,8 @@ export const Bridge = {
 
   /** Give the window keyboard focus (chat field) and take it away again. */
   focusWindow: (focused: boolean) => call<void>("focus_window", { focused }),
+  /** A keyboard shortcut opened the island: it keeps the keyboard until it folds. */
+  grabKeyboard: () => call<void>("grab_keyboard"),
 
   reposition: () => call<void>("reposition"),
   fitZoom: (dpr: number) => call<boolean>("fit_zoom", { dpr }),
@@ -259,6 +270,22 @@ export const Bridge = {
   /** The Claude desktop app, for the Claude Desktop pill (Windows only). */
   openClaudeDesktop: () => call<boolean>("open_claude_desktop"),
 
+  /**
+   * A new Claude Code session: the user's terminal in `folder`, running
+   * Claude Code with the prompt (src-tauri/src/launch.rs). False when it couldn't.
+   */
+  launchSession: (folder: string, prompt: string) => call<boolean>("launch_session", { folder, prompt }),
+
+  /** The system's folder picker, `start` open in it; null when cancelled. */
+  pickFolder: (start: string | null) => call<string | null>("pick_folder", { start }),
+
+  /**
+   * A file dropped on a session: its window comes forward and the paths are
+   * pasted into it. "pasted", "copied" (on the clipboard only) or "failed".
+   */
+  dropIntoSession: (sessionId: string, path: string | null, paths: string[]) =>
+    call<"pasted" | "copied" | "failed">("drop_into_session", { sessionId, path, paths }),
+
   /** The diff card's ↗: an existing file, in VS Code; never launched by its type. */
   openFileInVSCode: (path: string) => call<boolean>("open_file_in_vscode", { path }),
 
@@ -293,6 +320,11 @@ export const Bridge = {
    */
   agentHooksApply: (agent: string, install: boolean, fingerprint: string) =>
     callOrThrow<string>("agent_hooks_apply", { agent, install, fingerprint }),
+  /** Settings → Agents → Antigravity → Approve commands from the notch, and whether its hooks can wait. */
+  agyApprovalsStatus: () => call<AgyApprovalsStatus>("agy_approvals_status"),
+  /** Off by default; only from the switch in Settings. */
+  agyApprovalsSetEnabled: (enabled: boolean) =>
+    callOrThrow<AgyApprovalsStatus>("agy_approvals_set_enabled", { enabled }),
   // ── Plan usage: the status line relay, installed apart from the hooks ──────
   /** Diff of the status line change. `install: false` previews taking the relay out. */
   statusLinePreview: (install: boolean) => callOrThrow<HookPreview>("status_line_preview", { install }),
@@ -351,6 +383,11 @@ export const Bridge = {
   phoneRecapStatus: () => call<PhoneRecapStatus>("phone_recap_status"),
   phoneRecapSetEnabled: (enabled: boolean) => callOrThrow<PhoneRecapStatus>("phone_recap_set_enabled", { enabled }),
   phoneLinkPublishRecap: (recap: PhoneLinkRecap | null) => call<void>("phone_link_publish_recap", { recap: recap ?? {} }),
+  phoneLaunchStatus: () => call<PhoneLaunchStatus>("phone_launch_status"),
+  /** "Let the phone start Claude Code sessions" (settings window only). */
+  phoneLaunchSetEnabled: (enabled: boolean) => callOrThrow<PhoneLaunchStatus>("phone_launch_set_enabled", { enabled }),
+  /** The island's projects, as paths: Rust tells a phone their folder names only, and keeps the paths. */
+  phoneLinkPublishProjects: (projects: string[]) => call<void>("phone_link_publish_projects", { projects }),
   phoneChatStatus: () => call<PhoneChatStatus>("phone_chat_status"),
   /** Off by default; only from the switch in Settings. Phones are reconnected so they learn about it. */
   phoneChatSetEnabled: (enabled: boolean) => callOrThrow<PhoneChatStatus>("phone_chat_set_enabled", { enabled }),
@@ -408,6 +445,10 @@ export const Bridge = {
   phoneAlert: (kind: "approval" | "question" | "finished" | "error", agent: string) =>
     call<boolean>("phone_alert", { kind, agent }),
   phoneAlertTest: () => callOrThrow<boolean>("phone_alert_test"),
+  /** The user's own skin files (<config>/skins/*.json), as text. */
+  userSkins: () => call<string[]>("user_skins"),
+  /** Opens the user's skins folder in the file manager. */
+  openSkinsFolder: () => call<void>("open_skins_folder"),
   /** Whether Claude can answer: the API key, or else the user's own Claude Code. */
   claudeReady: () => call<boolean>("claude_ready"),
   /** Settings → Chat → Your AI subscriptions: each switch and whether its tool is installed. */
@@ -488,6 +529,8 @@ export const Bridge = {
   /** A conversation opened in the card: its latest messages, the receipt if Settings says so. */
   whatsappOpen: (chat: string) => call<void>("whatsapp_open", { chat }),
   whatsappClose: (chat: string) => call<void>("whatsapp_close", { chat }),
+  /** The card's ↗: WhatsApp Desktop at the open conversation, or WhatsApp Web without it. */
+  whatsappOpenApp: () => call<boolean>("whatsapp_open_app"),
   /** Enter or the send button only. True once the gateway took it. */
   whatsappSend: (chat: string, text: string) => call<boolean>("whatsapp_send", { chat, text }),
   /** A chat id, or (Settings) a phone number. */
@@ -595,9 +638,16 @@ export interface HookStatus {
   settingsPath: string;
   hookPath: string;
   hookReady: boolean;
+  relayError?: string | null;
 }
 
 /** One agent other than Claude Code, as agents.rs reports it. */
+export interface AgyApprovalsStatus {
+  enabled: boolean;
+  /** Coucou's PreToolUse hook can wait for a click (120 s); older hooks (10 s) must be installed again. */
+  hooksReady: boolean;
+}
+
 export interface AgentHookStatus {
   /** The `--agent` name; its pill is `agent_<id>`. */
   id: string;
@@ -656,6 +706,8 @@ export interface DragDropPayload {
   paths?: string[];
   /** Where the pointer is across the page, when the page knows (the drop menu's halves). */
   x?: number;
+  /** Where the pointer is, in physical pixels of the webview (Tauri's own drag events, Linux). */
+  position?: { x: number; y: number };
 }
 
 interface WebView2Bridge {

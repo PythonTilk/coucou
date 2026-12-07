@@ -92,7 +92,7 @@ export const SETTINGS_ENTRIES: SettingsSearchEntry[] = [
     id: "flow.keys",
     page: "flowsettings",
     title: "hub.settings.keys",
-    terms: ["flow.enable", "hub.settings.hold", "flow.edge", "hub.settings.handsfree", "hub.settings.paste-again", "hub.settings.cancel"],
+    terms: ["flow.enable", "hub.settings.hold", "flow.edge", "hub.settings.handsfree", "Hands-free with one press", "hub.settings.paste-again", "hub.settings.cancel"],
   },
   { id: "flow.ai", page: "flowsettings", title: "flow.ai.title", terms: ["flow.prompt-mode", "flow.translate"] },
   { id: "flow.permission", page: "flowsettings", title: "hub.settings.permission", terms: ["flow.accessibility-open"] },
@@ -100,6 +100,13 @@ export const SETTINGS_ENTRIES: SettingsSearchEntry[] = [
   { id: "flow.summary", page: "flowsettings", title: "hub.page.notes", terms: ["notes.engine"] },
   { id: "flow.app", page: "flowsettings", title: "hub.settings.app", terms: ["hub.settings.dock", "hub.settings.open-at-launch"] },
   { id: "flow.privacy", page: "flowsettings", title: "hub.settings.privacy", terms: ["hub.settings.keep"] },
+
+  // Notch → Mochi's room
+  {
+    id: "room.settings", page: "room", title: "In the room",
+    terms: ["Mochi's room", "Show the room", "Mochi goes to the door", "Weather at the window", "Day and night"],
+  },
+  { id: "room.tools", page: "room", title: "Tools on the walls", terms: ["Stripe", "GitHub", "Vercel", "n8n", "Cal.com"] },
 
   // Notch → General
   { id: "general.demo", page: "general", title: "demo.groupbox.title", terms: [] },
@@ -118,7 +125,7 @@ export const SETTINGS_ENTRIES: SettingsSearchEntry[] = [
   { id: "agents.claude", page: "agents", title: "hooks.claude-code.title", terms: ["Answer questions and permissions from terminal sessions in the notch"] },
   { id: "agents.claude-desktop", page: "agents", title: "claude-desktop.chat.title", terms: [] },
   { id: "agents.gemini", page: "agents", title: "hooks.gemini.title", terms: [] },
-  { id: "agents.antigravity", page: "agents", title: "hooks.antigravity.title", terms: [] },
+  { id: "agents.antigravity", page: "agents", title: "hooks.antigravity.title", terms: ["Approve commands from the notch"] },
   { id: "agents.codex", page: "agents", title: "hooks.codex.title", terms: [] },
   { id: "agents.copilot", page: "agents", title: "hooks.copilot.title", terms: [] },
   { id: "agents.muse", page: "agents", title: "hooks.muse.title", terms: [] },

@@ -39,6 +39,8 @@ pub struct PillState {
     pub announcement: Option<Announcement>,
     /// Dictation is on (the resting pill shows).
     pub enabled: bool,
+    /// The user chose to hide the resting pill: it shows only while something happens.
+    pub hide_idle: bool,
     /// « OK Coucou » is talking with you.
     pub voice: Option<crate::voice::VoiceView>,
 }
@@ -259,6 +261,7 @@ pub fn update(app: &AppHandle, change: impl FnOnce(&mut PillState)) {
 
 fn show(app: &AppHandle, pill: &Pill, visible: bool) {
     let Some(win) = window(app) else { return };
+    crate::webview_memory::set_low(&win, !visible);
     match pill.mode {
         DesktopMode::Poll => {
             if !visible {

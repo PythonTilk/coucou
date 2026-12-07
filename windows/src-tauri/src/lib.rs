@@ -2,6 +2,8 @@
 
 mod agent_hooks;
 mod agents;
+mod agy_approvals;
+mod agy_rules;
 mod alerts;
 mod calendar;
 mod chat;
@@ -15,11 +17,14 @@ mod files;
 mod fullscreen;
 mod flow;
 mod github;
+mod herdr;
 mod hooks;
 mod i18n;
 mod identity;
 mod integrations;
+mod calcom;
 mod island;
+mod launch;
 mod local_chat;
 mod log;
 mod mail;
@@ -46,6 +51,7 @@ mod updates;
 mod voice;
 #[cfg(windows)]
 mod webview_drop;
+mod webview_memory;
 mod whatsapp;
 
 use std::process::Command;
@@ -78,6 +84,8 @@ pub struct BootInfo {
     /// False where the OS has no global cursor (Wayland): the page then reports
     /// the cursor from its own mouse events.
     cursor_poll: bool,
+    /// GNOME's top panel height (logical px), 0 elsewhere: see island::top_panel.
+    top_panel: f64,
 }
 
 #[tauri::command]
@@ -88,12 +96,14 @@ fn boot(app: AppHandle, shared: State<Shared>) -> BootInfo {
     settings.hooks_installed = hooks_status.installed;
     settings.plan_relay_installed = hooks_status.plan_relay_installed;
     let screen = island::screen_info(&app, &settings.screen);
+    let top_panel = island::top_panel(&app, &settings.screen);
     BootInfo {
         settings,
         screen,
         version: env!("CARGO_PKG_VERSION").to_string(),
         hook_path: settings::hook_exe_path().to_string_lossy().to_string(),
         cursor_poll: platform::CURSOR_POLL,
+        top_panel,
     }
 }
 
@@ -115,10 +125,13 @@ fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
         settings.phone_diffs = current.phone_diffs;
         settings.phone_usage = current.phone_usage;
         settings.phone_recap = current.phone_recap;
+        settings.phone_launch = current.phone_launch;
         settings.phone_services = current.phone_services.clone();
         settings.phone_relay = current.phone_relay;
         settings.phone_relay_url = current.phone_relay_url.clone();
         settings.phone_chat_models = current.phone_chat_models.clone();
+        // Antigravity approvals: only their own switch changes them (agy_approvals.rs).
+        settings.agy_approvals_enabled = current.agy_approvals_enabled;
         *current = settings;
         (current.clone(), screen_changed, autostart_changed, shortcuts_changed)
     };
@@ -208,6 +221,14 @@ fn focus_window(app: AppHandle, focused: bool) {
     }
 }
 
+/// A keyboard shortcut opened the island: it keeps the keyboard until it folds.
+#[tauri::command]
+fn grab_keyboard(app: AppHandle) {
+    let Some(win) = island::window(&app) else { return };
+    platform::grab_keyboard(&win);
+    let _ = win.set_focus();
+}
+
 #[tauri::command]
 fn reposition(app: AppHandle, shared: State<Shared>) {
     let pref = shared.settings.lock().unwrap().screen.clone();
@@ -240,6 +261,37 @@ fn fit_zoom(app: AppHandle, dpr: f64) -> bool {
 #[tauri::command]
 fn list_monitors(app: AppHandle) -> Vec<island::MonitorChoice> {
     island::monitor_choices(&app)
+}
+
+/// The user's own skins: every `*.json` in <config>/skins, as text for the page to
+/// check. The folder is made on first use, so there is somewhere to drop a file.
+/// Capped, so a stray folder of thousands of files costs nothing.
+#[tauri::command]
+fn user_skins() -> Vec<String> {
+    let dir = settings::config_dir().join("skins");
+    let _ = std::fs::create_dir_all(&dir);
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("json"))
+        .collect();
+    files.sort();
+    files
+        .into_iter()
+        .take(64)
+        .filter(|p| std::fs::metadata(p).map(|m| m.len() <= 64 * 1024).unwrap_or(false))
+        .filter_map(|p| std::fs::read_to_string(p).ok())
+        .collect()
+}
+
+/// Opens the user's skins folder in the file manager.
+#[tauri::command]
+fn open_skins_folder() {
+    let dir = settings::config_dir().join("skins");
+    let _ = std::fs::create_dir_all(&dir);
+    platform::reveal_folder(&dir.to_string_lossy());
 }
 
 #[tauri::command]
@@ -291,8 +343,23 @@ fn open_gitea_url(url: String) {
     }
 }
 
-/// "Open terminal" opens the working folder in VS Code when `code` is on PATH,
-/// and falls back to the file manager otherwise.
+/// The editor "Open terminal" and the diff card's ↗ hand a folder or a file to:
+/// `code` when it is on PATH, else Zed. Zed's launcher is `zeditor` on NixOS,
+/// Arch and most packages, and `zed` from its own installer, which puts it in
+/// the user's home. A bare `zed` elsewhere is not taken: ZFS ships a daemon of
+/// that name.
+fn editor_launcher() -> Option<std::path::PathBuf> {
+    platform::find_on_path("code")
+        .or_else(|| platform::find_on_path("zeditor"))
+        .or_else(|| platform::find_on_path("zed").filter(|p| zed_is_the_users_own(p, &platform::home_dir())))
+}
+
+fn zed_is_the_users_own(launcher: &std::path::Path, home: &std::path::Path) -> bool {
+    launcher.starts_with(home)
+}
+
+/// "Open terminal" opens the working folder in VS Code (or Zed) when `code` (or
+/// `zeditor`) is on PATH, and falls back to the file manager otherwise.
 #[tauri::command]
 fn open_in_vscode(path: Option<String>) -> bool {
     // No shell anywhere near this. The path is a project folder chosen by
@@ -309,7 +376,7 @@ fn open_in_vscode(path: Option<String>) -> bool {
             return false;
         }
     }
-    if let Some(code) = platform::find_on_path("code") {
+    if let Some(code) = editor_launcher() {
         let mut cmd = Command::new(code);
         if let Some(p) = path.as_deref() {
             cmd.arg(p);
@@ -326,16 +393,18 @@ fn open_in_vscode(path: Option<String>) -> bool {
 
 /// "Open terminal": brings forward the terminal or editor window the session
 /// runs in, when it was found (see session_window.rs); otherwise opens the
-/// folder in VS Code, as before.
+/// folder in VS Code, as before. A session in herdr also gets its pane selected,
+/// and never falls back to VS Code.
 #[tauri::command]
 fn open_session(session_id: Option<String>, path: Option<String>) -> bool {
+    let in_herdr = session_id.as_deref().is_some_and(herdr::focus);
     let Some(owners) = session_id.as_deref().and_then(session_window::lookup) else {
-        return open_in_vscode(path);
+        return in_herdr || open_in_vscode(path);
     };
     let folder = path.as_deref().map(session_window::folder_name).unwrap_or_default().to_string();
     #[cfg(windows)]
     {
-        if platform::focus_session_window(&owners, &folder) {
+        if platform::focus_session_window(&owners, &folder) || in_herdr {
             return true;
         }
         open_in_vscode(path)
@@ -346,7 +415,7 @@ fn open_session(session_id: Option<String>, path: Option<String>) -> bool {
     #[cfg(target_os = "linux")]
     {
         std::thread::spawn(move || {
-            if !platform::focus_session_window(&owners, &folder) {
+            if !platform::focus_session_window(&owners, &folder) && !in_herdr {
                 open_in_vscode(path);
             }
         });
@@ -369,13 +438,13 @@ fn diff_file(path: &str) -> Option<&std::path::Path> {
     (p.is_absolute() && p.is_file()).then_some(p)
 }
 
-/// The diff card's ↗: opens the edited file in VS Code when `code` is on PATH,
+/// The diff card's ↗: opens the edited file in VS Code (or Zed) when `code` is on PATH,
 /// otherwise shows its folder. The file itself is never opened by its type —
 /// xdg-open or Explorer would run a script that Claude just wrote.
 #[tauri::command]
 fn open_file_in_vscode(path: String) -> bool {
     let Some(file) = diff_file(&path) else { return false };
-    if let Some(code) = platform::find_on_path("code") {
+    if let Some(code) = editor_launcher() {
         let mut cmd = Command::new(code);
         cmd.arg(file);
         if platform::no_console(&mut cmd).spawn().is_ok() {
@@ -713,6 +782,10 @@ fn secret_set(app: AppHandle, key: String, value: String) -> Result<(), String> 
     if key == "gitea-token" || key == "gitea-url" {
         integrations::gitea_credentials_changed(&app);
     }
+    if key == "n8n-api-key" || key == "n8n-url" {
+        integrations::n8n_credentials_changed(&app);
+    }
+    let _ = app.emit("secrets-changed", &key);
     Ok(())
 }
 
@@ -729,6 +802,10 @@ fn secret_clear(app: AppHandle, key: String) -> Result<(), String> {
     if key == "gitea-token" || key == "gitea-url" {
         integrations::gitea_credentials_changed(&app);
     }
+    if key == "n8n-api-key" || key == "n8n-url" {
+        integrations::n8n_credentials_changed(&app);
+    }
+    let _ = app.emit("secrets-changed", &key);
     Ok(())
 }
 
@@ -828,6 +905,7 @@ fn create_settings_window(app: &AppHandle) {
                     api.prevent_close();
                     let _ = this.hide();
                     set_hub_shown(&this, false);
+                    webview_memory::set_low(&this, true);
                 }
                 // Minimised (a 0×0 resize on Windows) or back from it.
                 tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(true) => {
@@ -836,6 +914,7 @@ fn create_settings_window(app: &AppHandle) {
                 }
                 _ => {}
             });
+            webview_memory::set_low(&win, true); // created hidden
         }
         Err(err) => log::line(format!("Coucou window failed: {err}")),
     }
@@ -880,6 +959,7 @@ pub fn show_hub(app: &AppHandle, page: Option<&str>) {
         let _ = app.run_on_main_thread(move || {
             create_settings_window(&handle);
             if let Some(win) = handle.get_webview_window(HUB_LABEL) {
+                webview_memory::set_low(&win, false);
                 let _ = win.show();
                 let _ = win.set_focus();
                 set_hub_shown(&win, true);
@@ -890,6 +970,7 @@ pub fn show_hub(app: &AppHandle, page: Option<&str>) {
     if let Some(page) = page {
         let _ = win.emit("hub-page", page.to_string());
     }
+    webview_memory::set_low(&win, false);
     let _ = win.unminimize();
     let _ = win.show();
     let _ = win.set_focus();
@@ -999,6 +1080,7 @@ pub fn run() {
             set_collapsed,
             set_island_rect,
             focus_window,
+            grab_keyboard,
             reposition,
             fit_zoom,
             hub_shown,
@@ -1009,6 +1091,9 @@ pub fn run() {
             open_gitea_url,
             open_in_vscode,
             open_session,
+            launch::launch_session,
+            launch::pick_folder,
+            launch::drop_into_session,
             open_claude_desktop,
             open_file_in_vscode,
             quit_app,
@@ -1026,6 +1111,8 @@ pub fn run() {
             approval_answer,
             approval_ack,
             approval_decline,
+            agy_approvals::agy_approvals_status,
+            agy_approvals::agy_approvals_set_enabled,
             log_line,
             chat_send,
             chat_models,
@@ -1057,6 +1144,8 @@ pub fn run() {
             github_refresh,
             open_n8n,
             open_settings_window,
+            user_skins,
+            open_skins_folder,
             set_paused,
             shortcuts_status,
             shortcuts_suspend,
@@ -1076,6 +1165,9 @@ pub fn run() {
             phone_link::phone_usage_set_enabled,
             phone_link::phone_recap_status,
             phone_link::phone_recap_set_enabled,
+            phone_link::phone_launch_status,
+            phone_link::phone_launch_set_enabled,
+            phone_link::phone_link_publish_projects,
             phone_link::phone_relay_status,
             phone_link::phone_relay_set,
             phone_link::phone_relay_set_access,
@@ -1118,6 +1210,7 @@ pub fn run() {
             whatsapp::whatsapp_island,
             whatsapp::whatsapp_open,
             whatsapp::whatsapp_close,
+            whatsapp::whatsapp_open_app,
             whatsapp::whatsapp_send,
             whatsapp::whatsapp_ignore,
             whatsapp::whatsapp_unignore,
@@ -1163,6 +1256,7 @@ pub fn run() {
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
+            secrets::warm_up();
             app.manage(phone_link::PhoneLink::new(handle.clone()));
             tray::build(&handle)?;
             // Before the island: see create_settings_window.
@@ -1234,7 +1328,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{diff_file, is_forge_instance_url};
+    use super::{diff_file, is_forge_instance_url, zed_is_the_users_own};
 
     #[test]
     fn forge_links_stay_on_the_configured_instance() {
@@ -1251,6 +1345,15 @@ mod tests {
             &reqwest::Url::parse("https://evil.example/team/me/project").unwrap(),
             &instance,
         ));
+    }
+
+    #[test]
+    fn a_bare_zed_is_only_taken_from_the_users_own_folders() {
+        let home = std::path::Path::new("/home/me");
+        assert!(zed_is_the_users_own(std::path::Path::new("/home/me/.local/bin/zed"), home));
+        // ZFS ships a daemon called zed.
+        assert!(!zed_is_the_users_own(std::path::Path::new("/run/current-system/sw/bin/zed"), home));
+        assert!(!zed_is_the_users_own(std::path::Path::new("/home/mellow/bin/zed"), home));
     }
 
     #[test]

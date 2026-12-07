@@ -26,6 +26,7 @@ import { lastTextStep } from "../core/diff";
 import { Bridge } from "../core/bridge";
 import { buildRecap } from "./recap";
 import { buildWardrobe } from "./wardrobe";
+import { buildLaunch } from "./launch";
 import { buildSpotifyCard, buildSpotifyPill, type SpotifyPillHost } from "./spotify";
 import { SPOTIFY_ID } from "../core/spotify";
 import { buildWhatsAppCard } from "./whatsapp";
@@ -74,6 +75,8 @@ export interface ViewActions {
   keyboard(on: boolean): void;
   /** Something is being typed in a card: the island stays open until it is sent or cleared. */
   holdOpen(on: boolean): void;
+  /** A Claude Code session was started from the launch card: Mochi is pleased, the island folds. */
+  launched(): void;
 }
 
 export interface ViewHost {
@@ -149,6 +152,12 @@ export function buildHeader(actions: ViewActions): ViewHost {
   // and two tabs of our own.
   const tabShelf = h("button", { class: "tab", id: "tab-shelf", title: "Shelf", onclick: () => go("shelf") }, svg(ICONS.stack, 16));
   const tabFocus = h("button", { class: "tab", id: "tab-focus", title: "Focus timer", onclick: () => go("focus") }, svg(ICONS.timer, 16));
+  // A new Claude Code session, in a project, from here (Mac: the terminal tab).
+  const tabLaunch = h(
+    "button",
+    { class: "tab", title: tl("New Claude Code session"), onclick: () => go("launch") },
+    svg(ICONS.terminal, 17, { stroke: 1.7 }),
+  );
 
   const gearBtn = h("button", { title: tl("Settings"), onclick: () => go("settings") }, svg(ICONS.gearLine, 18, { stroke: 1.6 }));
   const soundBtn = h("button", { title: tl("Mute"), onclick: () => actions.toggleSound() }, svg(ICONS.speakerLine, 18, { stroke: 1.6 }));
@@ -169,7 +178,7 @@ export function buildHeader(actions: ViewActions): ViewHost {
   const el = h(
     "div",
     { id: "header" },
-    h("div", { class: "tabs" }, tabHome, tabChat, tabShelf, tabFocus),
+    h("div", { class: "tabs" }, tabHome, tabChat, tabShelf, tabFocus, tabLaunch),
     h("div", { class: "header-actions" }, planPills, gearBtn, soundBtn, closeBtn),
   );
   const headerActions = el.lastElementChild as HTMLElement;
@@ -183,6 +192,7 @@ export function buildHeader(actions: ViewActions): ViewHost {
       tabChat.classList.toggle("on", v === "prompt" || v === "uploading" || v === "choose");
       tabShelf.classList.toggle("on", v === "shelf");
       tabFocus.classList.toggle("on", v === "focus");
+      tabLaunch.classList.toggle("on", v === "launch");
       gearBtn.classList.toggle("on", v === "settings");
       clear(gearBtn);
       gearBtn.append(v === "settings" ? svg(ICONS.gearFill, 18) : svg(ICONS.gearLine, 18, { stroke: 1.6 }));
@@ -581,6 +591,7 @@ function buildApproval(actions: ViewActions): ViewHost {
   // moments after a new request appears are ignored.
   let shownFor: string | null = null;
   const guarded = (d: "allow" | "deny") => () => actions.decide(d, shownFor);
+  const inTerminal = () => actions.answerInTerminal(shownFor);
   return {
     el,
     sync() {
@@ -593,16 +604,21 @@ function buildApproval(actions: ViewActions): ViewHost {
       // is the command, the file path or the URL being authorised, not just the
       // name of the tool asking.
       code.textContent = State.pendingApproval?.command || State.pendingApproval?.tool || "…";
-      // Two buttons, built once. Rebuilding them between a mouse-down and a
-      // mouse-up would swallow the click, and there is nothing left to vary:
-      // "Always" is gone until the remembered-rules list exists to back it.
-      if (rowKey === "built") return;
-      rowKey = "built";
+      // Two buttons, built once per kind of card. Rebuilding them between a
+      // mouse-down and a mouse-up would swallow the click. "Always" is gone until
+      // the remembered-rules list exists to back it. Antigravity waits on the card:
+      // a third button hands the command back to its own prompt in the terminal,
+      // where its "Always allow" lives (as on the Mac).
+      const agy = State.pendingApproval?.pillId === "agent_antigravity";
+      const key = agy ? "agy" : "built";
+      if (rowKey === key) return;
+      rowKey = key;
       clear(row);
       row.append(
         btn(tl("Deny"), "secondary", guarded("deny"), "N"),
         btn(tl("Allow"), "primary", guarded("allow"), "Y"),
       );
+      if (agy) row.append(btn(tl("Reply in terminal"), "secondary", inTerminal));
     },
   };
 }
@@ -896,6 +912,7 @@ export function buildViews(
   map.set("choose", buildChoose(actions));
   map.set("recap", buildRecap(actions));
   map.set("wardrobe", buildWardrobe(actions));
+  map.set("launch", buildLaunch(actions));
   // Not in the Windows v1: sending a file by email, window attach + web result.
   map.set("mail", buildPlaceholder(tl("Sending by email isn't in this version."), ""));
   map.set("searching", buildPlaceholder(tl("Claude is searching…"), ""));

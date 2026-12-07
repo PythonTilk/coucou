@@ -26,7 +26,8 @@ export type IslandViewName =
   | "wardrobe"
   | "focus"
   | "shelf"
-  | "drop";
+  | "drop"
+  | "launch";
 
 export type BotStateName =
   | "idle"
@@ -100,6 +101,8 @@ export const VIEW_LAYOUTS: Record<IslandViewName, ViewLayout> = {
   shelf: { height: 176, botX: 52, botY: null, botDiameter: 44, agentMode: "column" },
   // Mochi stands in the gap between the two halves of the drop menu.
   drop: { height: 176, botX: 320, botY: 104, botDiameter: 40, agentMode: "none" },
+  // A new Claude Code session: Mochi on the left, the project and the prompt (Mac: .launch).
+  launch: { height: 160, botX: 58, botY: null, botDiameter: 52, agentMode: "none" },
 };
 
 // The upload views above are only the fallback geometry. Once a file is actually
