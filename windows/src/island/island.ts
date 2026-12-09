@@ -800,7 +800,10 @@ export class Island {
 
   /** A click anywhere else folds the open island — unless a card is waiting for an answer. */
   dismissOutside() {
-    if (State.mode === "expanded" && !State.isPinned && !State.pendingApproval) this.collapse();
+    // Straight to hidden: folding to the compact island would leave it up for a minute.
+    if (State.mode === "hidden" || State.isPinned || State.pendingApproval) return;
+    this.fsm.pinned = false;
+    this.fsm.forceHidden();
   }
 
   /** Everything dropped goes on the shelf, as many files as were carried. */
